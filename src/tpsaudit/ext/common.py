@@ -13,11 +13,12 @@ def deep_update(a, b):
         out[k] = deep_update(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
     return out
 
-def load_ext_cfg(ext_path=None, base_path=None):
+def load_ext_cfg(ext_path=None, base_path=None, overrides=None):
     """configs/default.yaml (what was run) + configs/extension.yaml (pre-specified choices of the extension, key `ext`)."""
     base = yaml.safe_load(open(base_path or ROOT / "configs" / "default.yaml", encoding="utf8"))
     ext = yaml.safe_load(open(ext_path or ROOT / "configs" / "extension.yaml", encoding="utf8"))
-    return deep_update(base, ext)
+    cfg = deep_update(base, ext)
+    return deep_update(cfg, overrides) if overrides else cfg   # overrides = the SETTINGS dict of the notebook (wins over both yaml files)
 
 def cfg_variant(cfg, dpo=None, n_runs=None, run_seeds=None):
     """Copy of cfg with training.dpo overrides (learning_rate, beta, max_length, ...) and evaluation runs/seeds replaced."""

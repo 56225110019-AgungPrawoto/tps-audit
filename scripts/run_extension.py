@@ -16,17 +16,30 @@ from tpsaudit.ext import common, variance, human_audit, retrieval_audit, unanswe
 
 def P(cfg, key): return os.path.join(cfg["paths"]["base_drive"], cfg["paths"][key])
 
+def need(path, what, hint):
+    """Fail early with an actionable message instead of a pandas/FileNotFoundError deep in the stack."""
+    if not path or str(path).startswith("<") or (not str(path).startswith("http") and not os.path.exists(path)):
+        sys.exit(f"\nERROR: {what} not found: {path!r}\n  -> {hint}\n")
+    return path
+
+def eval_path(cfg, a):
+    return need(a.eval_csv or os.environ.get("EVAL_CSV") or cfg["paths"]["eval_csv"], "evaluation question set (the 200-question CSV of Stage 4)",
+                "set EVAL_CSV in the SETTINGS cell at the top of the notebook (or pass --eval-csv)")
+
 def env(cfg, a):
     from tpsaudit import tps
-    pairs = data_io.load_stage2_pairs(a.pairs or P(cfg, "pairs_csv"), cfg["data"]["initial_run_n_pairs"])
-    ev = data_io.load_eval_csv(a.eval_csv or cfg["paths"]["eval_csv"]); ctx = data_io.load_contexts(a.contexts or os.path.join(P(cfg, "eval_out_dir"), "precomputed_contexts.json"))
+    pairs = data_io.load_stage2_pairs(need(a.pairs or P(cfg, "pairs_csv"), "preference-pairs CSV", "check BASE_DRIVE / PAIRS_CSV in the SETTINGS cell at the top of the notebook (or pass --pairs)"), cfg["data"]["initial_run_n_pairs"])
+    ev = data_io.load_eval_csv(eval_path(cfg, a))
+    ctx = data_io.load_contexts(need(a.contexts or os.path.join(P(cfg, "eval_out_dir"), "precomputed_contexts.json"), "precomputed_contexts.json (written by Stage 4)",
+                                     "check BASE_DRIVE / EVAL_OUT_DIR in the SETTINGS cell at the top of the notebook (or pass --contexts)"))
+    assert len(ctx) == len(ev), f"contexts ({len(ctx)}) and evaluation questions ({len(ev)}) differ in length: the evaluation CSV is not the one Stage 4 ran on"
     return pairs, ev, ctx, tps.default_embedder(cfg["scoring"]["embed_model"]), common.load_prompts()
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("--out", default="EXT_OUT"); ap.add_argument("--config"); ap.add_argument("--hf-token", default=os.environ.get("HF_TOKEN"))
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("--out", default="EXT_OUT"); ap.add_argument("--config"); ap.add_argument("--settings", default=os.environ.get("EXT_SETTINGS"), help="JSON file written by the notebook settings cell; overrides the yaml defaults"); ap.add_argument("--hf-token", default=os.environ.get("HF_TOKEN"))
     for k in ("pairs", "eval_csv", "contexts", "responses", "pairs_filled", "pairs_key", "resp_filled", "resp_key"): ap.add_argument("--" + k.replace("_", "-"))
     ap.add_argument("--base-rate", type=float, default=0.15); ap.add_argument("--sigma-q", type=float, default=0.10); ap.add_argument("--n-seeds", type=int)
-    a = ap.parse_args(); cfg = common.load_ext_cfg(a.config); os.makedirs(a.out, exist_ok=True); out = a.out
+    a = ap.parse_args(); cfg = common.load_ext_cfg(a.config, overrides=json.load(open(a.settings)) if a.settings else None); os.makedirs(a.out, exist_ok=True); out = a.out
     if a.cmd == "power":
         g = variance.power_grid(cfg["ext"]["x9_power"], a.base_rate, a.sigma_q); g.to_csv(f"{out}/power_grid.csv", index=False)
         print(g.pivot(index="n_queries", columns="effect_pp", values="power").round(2)); print("minimal n for target power:", variance.minimal_n(g, cfg["ext"]["x9_power"]["target_power"]))
@@ -47,7 +60,7 @@ def main():
         if a.resp_filled: res["flag_validity"] = human_audit.flag_validity(pd.read_csv(a.resp_filled), pd.read_csv(a.resp_key))
         evaluate.save(res, f"{out}/x5_results.json"); print(json.dumps(evaluate.jsonable(res), indent=1)[:3000])
     elif a.cmd == "x6":
-        ev = data_io.load_eval_csv(a.eval_csv or cfg["paths"]["eval_csv"]); ctx = data_io.load_contexts(a.contexts); ks = cfg["ext"]["x6_retrieval"]["ks"]
+        ev = data_io.load_eval_csv(eval_path(cfg, a)); ctx = data_io.load_contexts(need(a.contexts or os.path.join(P(cfg, "eval_out_dir"), "precomputed_contexts.json"), "precomputed_contexts.json", "check BASE_DRIVE / EVAL_OUT_DIR in the SETTINGS cell")); ks = cfg["ext"]["x6_retrieval"]["ks"]
         h = retrieval_audit.retrieval_hits(ev, ctx, ks); h = h.merge(retrieval_audit.reference_coverage(ev, ctx, 3), on="query_id"); h.to_csv(f"{out}/retrieval_hits.csv", index=False)
         print(h[[c for c in h.columns if "hit@" in c]].mean().round(3))
         if a.responses:

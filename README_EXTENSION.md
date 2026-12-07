@@ -18,13 +18,15 @@ Adds `src/tpsaudit/ext/`, `configs/extension.yaml`, `scripts/run_extension.py`, 
 | X9 | power analysis | `ext/variance.py` | no |
 
 ## Before you run
-1. Paste the exact strict prompt used earlier into `ext.x7_chatbot.strict_suffix` (the shipped text is a stand-in).
-2. Set `paths.eval_csv`; optionally add a `gold_page` column (1-based) to the evaluation CSV.
-3. Commit `docs/EXTENSION_PROTOCOL.md` and `configs/extension.yaml` (the decision rules must exist before the results).
-4. Recruit two annotators (X5) and at least 8 UAT participants (X7).
+**All settings are in the first code cell of `notebooks/extension_colab.ipynb` ("0. SETTINGS"); do not edit the yaml files.** That cell builds a `SETTINGS` dict, the setup cell saves it as `EXTENSION_RUN/settings.json` (the exact settings of the run) and every command receives it through `--settings` (or the `EXT_SETTINGS` environment variable). The yaml files only hold defaults and the pre-specified protocol.
+1. Set `BASE_DRIVE`, `REPO_URL`, and `EVAL_CSV` (the same 200-question CSV Stage 4 used); check `PAIRS_CSV`, `EVAL_OUT_DIR`, `ADAPTER_ORIG`.
+2. Paste the exact strict prompt used earlier into `STRICT_SUFFIX` (the shipped text is a stand-in).
+3. Optionally add a `gold_page` column (1-based) to the evaluation CSV.
+4. Commit `docs/EXTENSION_PROTOCOL.md` before running (the decision rules must exist before the results). Changing seeds, grids or thresholds in SETTINGS after seeing results is a deviation and must be reported.
+5. Recruit two annotators (X5) and at least 8 UAT participants (X7).
 
 ## Priorities
 P1: X9, X1 (3 seeds), X5, X3, X7, X8, X6. P2: X2, X4. Rough T4 times are in the notebook header (estimates, not measurements).
 
 ## Run
-`python scripts/run_extension.py --help` (docstring lists the commands) or open `notebooks/extension_colab.ipynb`. `pytest -q tests` runs everything that does not need a GPU.
+Open `notebooks/extension_colab.ipynb`; from a terminal: `python scripts/run_extension.py <cmd> --settings settings.json`. `pytest -q tests` runs everything that does not need a GPU.
