@@ -21,7 +21,32 @@ def expected_steps(n, per_device_batch, grad_accum, epochs=1):
     import math
     return math.ceil(n / (per_device_batch * grad_accum)) * epochs
 
-def train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
+def release_gpu():
+    """Free GPU memory held by finished models: collect reference cycles first (trainer <-> model <-> accelerator), then empty the CUDA cache.
+    Returns the GPU memory (GiB) still allocated by PyTorch, or 0.0 without CUDA."""
+    gc.collect()
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return 0.0
+        torch.cuda.synchronize(); torch.cuda.empty_cache(); torch.cuda.ipc_collect(); gc.collect(); torch.cuda.empty_cache()
+        return torch.cuda.memory_allocated() / 2**30
+    except ImportError:
+        return 0.0
+
+def train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None, max_leftover_gib=1.0):
+    """Train one arm. GPU memory is released before and after: a 7B model in 4-bit leaves ~5 GiB, and the next arm's fp32 upcast
+    (prepare_model_for_kbit_training) needs ~2 GiB more on a 15 GiB T4, so a leak makes the SECOND arm run out of memory."""
+    left = release_gpu()
+    if left > max_leftover_gib:
+        raise RuntimeError(f"{left:.1f} GiB of GPU memory is still allocated before training (another model in this process?). "
+                           "Restart the runtime (Runtime > Restart session) and run the cell again; finished arms are skipped.")
+    try:
+        return _train_arm(cfg, prompts, train_df, out_dir, seed, hf_token)
+    finally:
+        release_gpu()
+
+def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
     import torch
     from datasets import Dataset
     from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
@@ -70,5 +95,10 @@ def train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
             "train_loss": float(res.training_loss), "effective_batch_size": d["per_device_batch"] * d["grad_accum"], "seed": seed,
             "log_history": trainer.state.log_history}
     (out / "train_summary.json").write_text(json.dumps(info, indent=2))
-    del trainer, model; gc.collect(); torch.cuda.empty_cache()
+    try:
+        trainer.accelerator.free_memory()      # drops the references the accelerator keeps to model, optimizer and scheduler
+    except Exception:
+        pass
+    trainer.model = None; trainer.model_wrapped = None; trainer.optimizer = None; trainer.lr_scheduler = None
+    del trainer, model, kw, args, res            # `kw` held a second reference to the model: the original leak
     return info

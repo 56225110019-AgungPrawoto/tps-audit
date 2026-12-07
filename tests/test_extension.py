@@ -156,3 +156,8 @@ def test_sus():
     with pytest.raises(ValueError): sus.sus_score([6] + [3] * 9)
     df = pd.DataFrame([[4, 2, 4, 2, 4, 2, 4, 2, 4, 2]] * 8, columns=[f"q{i}" for i in range(1, 11)]); s = sus.sus_summary(df); assert s["mean"] == 75 and s["band_of_mean"] == "good" and s["n"] == 8
     t = sus.uat_summary(pd.DataFrame({"participant": [1, 2, 1, 2], "task": ["a", "a", "b", "b"], "success": [1, 0, 1, 1], "seconds": [30, 60, 20, 40], "correct_answer": [1, 0, 1, 1]})); assert t.set_index("task").loc["a", "success_pct"] == 50
+
+
+def test_release_gpu_without_cuda():
+    from tpsaudit.train_dpo import release_gpu
+    assert release_gpu() == 0.0      # no torch / no CUDA on the CPU test machine: must not raise

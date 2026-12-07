@@ -78,5 +78,6 @@ def generate_all(cfg, prompts, eval_df, all_contexts, adapters, embed, out_dir, 
                     model.set_adapter(arm)
                 res = generate_run(model, tok, eval_df, all_contexts, prompts, embed, seeds[run - 1], arm, run, ckpt)
             frames.append(pd.DataFrame(res))
-    del model; import gc; gc.collect(); torch.cuda.empty_cache()
+    del model
+    from .train_dpo import release_gpu; release_gpu()
     return pd.concat(frames, ignore_index=True)
