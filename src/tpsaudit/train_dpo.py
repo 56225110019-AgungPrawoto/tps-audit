@@ -21,6 +21,19 @@ def expected_steps(n, per_device_batch, grad_accum, epochs=1):
     import math
     return math.ceil(n / (per_device_batch * grad_accum)) * epochs
 
+WEIGHT_FILES = ("adapter_model.safetensors", "adapter_model.bin", "model.safetensors", "pytorch_model.bin")
+
+def valid_checkpoints(out):
+    """Checkpoint dirs of an arm, newest first, that look complete (trainer_state.json + adapter weights + optimizer state).
+    A dropped Colab/Drive session can leave a half-written folder; the Trainer then raises "Can't find a valid checkpoint"."""
+    good, bad = [], []
+    for c in sorted(Path(out).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]), reverse=True):
+        ok = (c / "trainer_state.json").is_file() and any((c / w).is_file() for w in WEIGHT_FILES) and (c / "optimizer.pt").is_file()
+        (good if ok else bad).append(c)
+    for c in bad:
+        print(f"[resume] ignoring incomplete checkpoint {c.name}: files = {sorted(f.name for f in c.iterdir())}")
+    return good
+
 def release_gpu():
     """Free GPU memory held by finished models: collect reference cycles first (trainer <-> model <-> accelerator), then empty the CUDA cache.
     Returns the GPU memory (GiB) still allocated by PyTorch, or 0.0 without CUDA."""
@@ -88,8 +101,15 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
         for prm in trainer.model.parameters():
             if prm.requires_grad and prm.dtype != torch.float32:
                 prm.data = prm.data.float()
-    ckpts = sorted(out.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
-    res = trainer.train(resume_from_checkpoint=str(ckpts[-1]) if ckpts else None)
+    res = None
+    for c in valid_checkpoints(out) + [None]:          # newest valid checkpoint first; last resort = train from step 0
+        try:
+            print("[resume] from", c.name if c else "scratch (no usable checkpoint)")
+            res = trainer.train(resume_from_checkpoint=str(c) if c else None); break
+        except ValueError as e:
+            if c is None or "valid checkpoint" not in str(e):
+                raise
+            print(f"[resume] {c.name} could not be loaded ({e}); trying the previous one")
     trainer.save_model(str(out)); tok.save_pretrained(str(out))
     info = {"n_examples": len(ds), "optimizer_steps": int(trainer.state.global_step), "expected_steps": expected_steps(len(ds), d["per_device_batch"], d["grad_accum"], d["epochs"]),
             "train_loss": float(res.training_loss), "effective_batch_size": d["per_device_batch"] * d["grad_accum"], "seed": seed,

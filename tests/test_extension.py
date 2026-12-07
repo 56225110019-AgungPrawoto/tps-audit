@@ -161,3 +161,13 @@ def test_sus():
 def test_release_gpu_without_cuda():
     from tpsaudit.train_dpo import release_gpu
     assert release_gpu() == 0.0      # no torch / no CUDA on the CPU test machine: must not raise
+
+
+def test_valid_checkpoints_skips_incomplete(tmp_path):
+    from tpsaudit.train_dpo import valid_checkpoints
+    for n, files in ((10, ["trainer_state.json", "adapter_model.safetensors", "optimizer.pt"]), (20, ["trainer_state.json", "adapter_model.safetensors", "optimizer.pt"]),
+                     (50, ["trainer_state.json"])):          # 50 = half written
+        d = tmp_path / f"checkpoint-{n}"; d.mkdir()
+        for f in files: (d / f).write_text("x")
+    assert [c.name for c in valid_checkpoints(tmp_path)] == ["checkpoint-20", "checkpoint-10"]
+    assert valid_checkpoints(tmp_path / "none") == []
