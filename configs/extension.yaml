@@ -1,0 +1,68 @@
+# Extension configuration (pre-specified: write down / commit before running; see docs/EXTENSION_PROTOCOL.md).
+# Merged over configs/default.yaml by tpsaudit.ext.common.load_ext_cfg. Everything below is [NEW] (did not exist in the original runs).
+paths:
+  ext_run_dir: EXTENSION_RUN              # relative to base_drive; one sub-folder per experiment id (x1 ... x9)
+
+ext:
+  n_train: 234                            # same size as the original run, so arms differ in content, not in size
+  x1_seeds:
+    seeds: [11, 22, 33, 44, 55]           # training seeds (minimum 3 for P1; all 5 if quota allows)
+    baseline_gen_seeds: [101, 102, 103, 104, 105]   # baseline: 5 generation seeds x 200 queries
+    adapter_gen_seeds: [101, 102, 103]    # each adapter: 3 generation runs (same seeds as default.yaml evaluation.run_seeds)
+    n_perm: 20000
+    n_boot: 1000
+  x2_matched:
+    arms: [M0, M1, M2, M3]
+    n_samples: 4                          # grounded samples per question for M1
+    sample_temperature: 0.7               # M1: ONE temperature for all samples (original used 0.4 / 1.2 for chosen and 1.8 for rejected)
+    sample_top_p: 0.9
+    max_new_tokens: 350
+    margin_threshold: 0.15                # same filter as the original pipeline; the yield per arm is reported, not tuned
+    max_questions: 900                    # generation budget cap for M1 / M2
+    max_len_ratio: 2.0                    # M3: rejected words <= 2 x chosen words
+    seed: 42
+  x3_fulldata:
+    arms: [F_all, F_clean, F_lenmatch, F_rand234]
+    max_length: 2048                      # original: 1024 (dropped 459 of 693 pairs); 2048 keeps every pair whose prompt fits
+    max_len_ratio: 2.0
+    seed: 42
+  x4_drift:
+    learning_rates: [5.0e-6, 1.0e-5, 5.0e-5]
+    betas: [0.1, 0.3]
+    pool: F_clean                         # F_clean (language + dedup) | clean199 (the 199 pairs of the ICIMCIS control)
+    seed: 42
+    guard: {max_retries: 2}               # regenerate with CJK tokens banned; if still CJK -> abstain
+  x5_human_audit:
+    n_pairs: 60                           # 4 strata x 15; enough to detect agreement < 80 % with a Wilson half-width ~ 10 points
+    n_responses: 120                      # 4 cells (2 models x flagged/unflagged) x 30
+    strata: [small_margin, long_chosen, high_scoring_rejected, random]
+    small_margin_below: 0.20
+    seed: 7
+  x6_retrieval:
+    ks: [1, 3, 6]
+    max_chars: 1200
+  x7_chatbot:
+    configs: [C0, C1, C2, C3, C4]
+    top_k: 3
+    tau_score: 0.50                       # initial value = flag rule of the paper; RE-SELECTED on the validation split (never on the test split)
+    tau_grounding: 0.20
+    tau_relevance: 0.35
+    max_over_refusal: 0.10                # constraint used when selecting tau on the validation split
+    tau_grid: [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70]
+    validation_fraction: 0.30
+    split_seed: 2026
+    guard_max_retries: 2
+    escalation_message: "Informasi ini belum dapat dipastikan dari dokumen yang tersedia. Silakan hubungi staf Tata Usaha FASILKOM."
+    # STAND-IN for the strict prompt: paste the exact strict prompt used in the earlier experiments here before running C1.
+    strict_suffix: "Jawab hanya dari konteks. Jika informasi tidak ada pada konteks, katakan bahwa informasi tidak ditemukan dan sarankan menghubungi staf TU. Jangan menebak angka, tanggal, atau persyaratan."
+    adapter_path: Dataset/qwen2-7b-dpo-lora-adapter
+  x8_unanswerable:
+    max_cosine: 0.45                      # swapped context must have question-context cosine below this (unvalidated heuristic; review a sample by hand)
+    seed: 2026
+  x9_power:
+    n_queries_grid: [100, 200, 300, 400, 600, 800]
+    effect_grid: [0.02, 0.03, 0.05, 0.08]     # reduction of the flag rate, as a fraction (0.03 = 3 points)
+    n_sim: 400
+    n_perm: 2000
+    alpha: 0.05
+    target_power: 0.80
