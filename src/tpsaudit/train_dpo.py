@@ -101,18 +101,20 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
         for prm in trainer.model.parameters():
             if prm.requires_grad and prm.dtype != torch.float32:
                 prm.data = prm.data.float()
-    res = None
+    res = None; resumed_from = None
     for c in valid_checkpoints(out) + [None]:          # newest valid checkpoint first; last resort = train from step 0
         try:
             print("[resume] from", c.name if c else "scratch (no usable checkpoint)")
-            res = trainer.train(resume_from_checkpoint=str(c) if c else None); break
+            res = trainer.train(resume_from_checkpoint=str(c) if c else None); resumed_from = c.name if c else None; break
         except ValueError as e:
             if c is None or "valid checkpoint" not in str(e):
                 raise
             print(f"[resume] {c.name} could not be loaded ({e}); trying the previous one")
     trainer.save_model(str(out)); tok.save_pretrained(str(out))
     info = {"n_examples": len(ds), "optimizer_steps": int(trainer.state.global_step), "expected_steps": expected_steps(len(ds), d["per_device_batch"], d["grad_accum"], d["epochs"]),
-            "train_loss": float(res.training_loss), "effective_batch_size": d["per_device_batch"] * d["grad_accum"], "seed": seed,
+            "train_loss": float(res.training_loss), "resumed_from": resumed_from,
+            "logged_loss_mean": float(sum(h["loss"] for h in trainer.state.log_history if "loss" in h) / max(1, sum(1 for h in trainer.state.log_history if "loss" in h))),
+            "effective_batch_size": d["per_device_batch"] * d["grad_accum"], "seed": seed,
             "log_history": trainer.state.log_history}
     (out / "train_summary.json").write_text(json.dumps(info, indent=2))
     try:

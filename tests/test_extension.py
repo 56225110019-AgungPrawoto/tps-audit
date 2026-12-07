@@ -171,3 +171,31 @@ def test_valid_checkpoints_skips_incomplete(tmp_path):
         for f in files: (d / f).write_text("x")
     assert [c.name for c in valid_checkpoints(tmp_path)] == ["checkpoint-20", "checkpoint-10"]
     assert valid_checkpoints(tmp_path / "none") == []
+
+
+def test_train_arms_isolated_subprocess(tmp_path, monkeypatch):
+    import json, subprocess, pandas as pd
+    from tpsaudit.ext import runner
+    calls = []
+    def fake_run(cmd, env=None):
+        calls.append(cmd); job = json.load(open(cmd[-1])); d = tmp_path / "adapters" / "a2"
+        assert (d / "train_pairs.csv").exists() and job["seed"] == 7 and env["PYTHONPATH"].split(os.pathsep)[0].endswith("src")
+        (d / "train_summary.json").write_text(json.dumps({"n_examples": 2, "optimizer_steps": 1, "train_loss": 0.5}))
+        class R: returncode = 0
+        return R()
+    import os; monkeypatch.setattr(subprocess, "run", fake_run)
+    done = tmp_path / "adapters" / "a1"; done.mkdir(parents=True); (done / "train_summary.json").write_text("{}")      # finished arm: skipped
+    df = pd.DataFrame({"context": ["c"], "question": ["q"], "chosen": ["x"], "rejected": [""]})
+    cfg = {"training": {"dpo": {"beta": 0.1}}}
+    out = runner.train_arms(cfg, {"p": "x"}, {"a1": dict(df=df, seed=1), "a2": dict(df=df, seed=7)}, tmp_path)
+    assert len(calls) == 1 and set(out) == {"a1", "a2"}
+    d = tmp_path / "adapters" / "a2"
+    back = pd.read_csv(d / "train_pairs.csv", keep_default_na=False); assert back.rejected.iloc[0] == ""      # empty string survives the round trip
+
+def test_train_arms_worker_failure(tmp_path, monkeypatch):
+    import subprocess, pandas as pd, pytest
+    from tpsaudit.ext import runner
+    class R: returncode = 1
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+    with pytest.raises(RuntimeError, match="worker"):
+        runner.train_arms({"training": {"dpo": {}}}, {}, {"a": dict(df=pd.DataFrame({"context": ["c"]}), seed=1)}, tmp_path)
