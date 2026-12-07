@@ -66,6 +66,7 @@ def main():
         if a.responses:
             r = pd.read_csv(a.responses); t, s = retrieval_audit.flag_by_retrieval(r, h); t.to_csv(f"{out}/flag_by_retrieval.csv", index=False); print(s.round(1)); print(retrieval_audit.counterfactual_floor(r, h))
     elif a.cmd in ("x1", "x2", "x3", "x4", "x8"):
+        from tpsaudit.train_dpo import require_cuda; print("GPU:", require_cuda())      # fail in seconds, not after a model download
         pairs, ev, ctx, embed, prompts = env(cfg, a); root = os.path.join(P(cfg, "ext_run_dir"), a.cmd); os.makedirs(root, exist_ok=True)
         if a.cmd == "x1":
             from transformers import AutoTokenizer; from tpsaudit.ext import seeds

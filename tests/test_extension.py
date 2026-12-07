@@ -199,3 +199,14 @@ def test_train_arms_worker_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
     with pytest.raises(RuntimeError, match="worker"):
         runner.train_arms({"training": {"dpo": {}}}, {}, {"a": dict(df=pd.DataFrame({"context": ["c"]}), seed=1)}, tmp_path)
+
+
+def test_require_cuda_message(monkeypatch):
+    import sys, types, pytest
+    fake = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    from tpsaudit.train_dpo import require_cuda
+    with pytest.raises(RuntimeError, match="No GPU"):
+        require_cuda()
+    fake.cuda.is_available = lambda: True; fake.cuda.get_device_name = lambda i: "Tesla T4"
+    assert require_cuda() == "Tesla T4"

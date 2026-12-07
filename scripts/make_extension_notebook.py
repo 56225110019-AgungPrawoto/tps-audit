@@ -99,6 +99,7 @@ from google.colab import drive; drive.mount('/content/drive')
 if not os.path.exists('/content/tps-audit'): subprocess.run(['git', 'clone', REPO_URL, '/content/tps-audit'], check=True)
 os.chdir('/content/tps-audit'); sys.path.insert(0, 'src')
 !pip -q install -r requirements-colab.txt gradio
+!nvidia-smi -L || echo '>>> NO GPU: Runtime > Change runtime type > T4 GPU (GPU phases P1, P3, P4, P5, P7, P8 will refuse to start)'
 try:
     from google.colab import userdata; os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN')
 except Exception as e: print('No HF_TOKEN secret (needed for gated models):', e)

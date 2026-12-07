@@ -30,7 +30,7 @@ def _run_worker(cfg, prompts, df, d, seed, hf_token):
         env["HF_TOKEN"] = hf_token
     r = subprocess.run([sys.executable, "-m", "tpsaudit.ext.train_worker", str(d / "job.json")], env=env)
     if r.returncode != 0 or not (d / "train_summary.json").exists():
-        raise RuntimeError(f"training worker for {d.name} failed (exit code {r.returncode}); the traceback is printed above. Finished arms are kept, run the cell again to resume.")
+        raise RuntimeError(f"training worker for {d.name} failed (exit code {r.returncode}); the traceback is printed above. Exit code -9 means the system killed the process: almost always no GPU in this runtime (check `!nvidia-smi`) or system RAM exhausted. Finished arms are kept, run the cell again to resume.")
     return json.loads((d / "train_summary.json").read_text())
 
 def train_arms(cfg, prompts, arms, out_root, hf_token=None, isolate=True):

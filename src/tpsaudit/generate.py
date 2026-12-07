@@ -8,6 +8,7 @@ from . import tps
 def load_base_with_adapters(base_id, adapters, hf_token=None):
     """adapters: {name: path}. Returns (model, tokenizer). Mirrors Stage 4 loading: 4-bit NF4 + double quant, use_cache=False."""
     import torch
+    from .train_dpo import require_cuda; require_cuda()
     from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
     from peft import PeftModel
     dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16

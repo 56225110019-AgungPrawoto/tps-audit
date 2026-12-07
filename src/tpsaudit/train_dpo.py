@@ -34,6 +34,18 @@ def valid_checkpoints(out):
         print(f"[resume] ignoring incomplete checkpoint {c.name}: files = {sorted(f.name for f in c.iterdir())}")
     return good
 
+def require_cuda():
+    """Stop early, with a readable message, when the runtime has no GPU. Without it a 7B model is loaded onto the CPU and the process is killed
+    by the system (exit code -9 = out of RAM) after several minutes."""
+    try:
+        import torch
+    except ImportError:
+        raise RuntimeError("PyTorch is not installed.")
+    if not torch.cuda.is_available():
+        raise RuntimeError("No GPU is visible to PyTorch. In Colab: Runtime > Change runtime type > T4 GPU, then Runtime > Restart session and run all cells again "
+                           "(free-tier GPU quota can run out after many hours: check with `!nvidia-smi`; if it fails, wait for the quota to reset or use another account).")
+    return torch.cuda.get_device_name(0)
+
 def release_gpu():
     """Free GPU memory held by finished models: collect reference cycles first (trainer <-> model <-> accelerator), then empty the CUDA cache.
     Returns the GPU memory (GiB) still allocated by PyTorch, or 0.0 without CUDA."""
@@ -50,6 +62,7 @@ def release_gpu():
 def train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None, max_leftover_gib=1.0):
     """Train one arm. GPU memory is released before and after: a 7B model in 4-bit leaves ~5 GiB, and the next arm's fp32 upcast
     (prepare_model_for_kbit_training) needs ~2 GiB more on a 15 GiB T4, so a leak makes the SECOND arm run out of memory."""
+    require_cuda()
     left = release_gpu()
     if left > max_leftover_gib:
         raise RuntimeError(f"{left:.1f} GiB of GPU memory is still allocated before training (another model in this process?). "
