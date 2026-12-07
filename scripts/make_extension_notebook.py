@@ -9,7 +9,7 @@ def code(s): cells.append({"cell_type": "code", "metadata": {}, "execution_count
 
 md("""
 # Extension experiments (thesis): close the gaps left by the ICIMCIS / AIA runs
-Runtime: Colab **T4**. **All settings are in the first code cell (0. SETTINGS). Edit only that cell**; the yaml files only hold defaults and the pre-specified protocol. Every phase is resumable (results go to Google Drive, finished steps are skipped). Read `docs/EXTENSION_PROTOCOL.md` before running: decision rules are written there in advance.
+Runtime: Colab **T4**. **All settings are in the first code cell (0. SETTINGS). Edit only that cell**; the yaml files only hold defaults and the pre-specified protocol. Every phase is resumable (results go to Google Drive, finished steps are skipped). **If you change a setting that a finished step used (seeds, max length, lr, beta), delete that step's folder under EXTENSION_RUN first**, otherwise the old files are reused. Read `docs/EXTENSION_PROTOCOL.md` before running: decision rules are written there in advance.
 
 | Phase | Experiment | GPU | Rough T4 time (estimate, not measured) | Priority |
 |---|---|---|---|---|
@@ -129,13 +129,17 @@ ctxs  = data_io.load_contexts(f"{BASE_DRIVE}/{EVAL_OUT_DIR}/precomputed_contexts
 embed = tps.default_embedder(cfg['scoring']['embed_model'])
 gen   = backends.HFGenerator(BASE_MODEL, f"{BASE_DRIVE}/{ADAPTER_ORIG}", os.environ.get('HF_TOKEN'))
 val_ids, test_ids = eval_chatbot.split_queries(ev.query_id, VALIDATION_FRACTION, SPLIT_SEED)
-os.makedirs(f"{OUT}/x7", exist_ok=True); rows = []
+os.makedirs(f"{OUT}/x7", exist_ok=True); ANS = f"{OUT}/x7/chatbot_answers.csv"
+prev = pd.read_csv(ANS) if os.path.exists(ANS) else pd.DataFrame()      # RESUME: answers already saved are not generated again
+rows = prev.to_dict('records'); done = set(zip(prev.get('config', []), prev.get('query_id', []))); print('already done:', len(done))
 for name in CONFIGS:
     pipe = pipeline.Pipeline(retrieve=None, generate=gen, embed=embed, prompts=prompts, cfg_name=name, top_k=TOP_K, strict_suffix=STRICT_SUFFIX,
                              escalation=ESCALATION, guard_retries=GUARD_MAX_RETRIES, gate=pipeline.Gate(TAU_SCORE, TAU_GROUNDING, TAU_RELEVANCE))
     for i, r in enumerate(ev.itertuples()):
+        if (name, r.query_id) in done: continue
         o = pipe.answer(r.prompt, contexts=ctxs[i]); o.update(query_id=r.query_id, split='val' if r.query_id in val_ids else 'test'); rows.append(o)
-    pd.DataFrame(rows).to_csv(f"{OUT}/x7/chatbot_answers.csv", index=False)
+        if len(rows) % 10 == 0: pd.DataFrame(rows).to_csv(ANS, index=False)          # checkpoint every 10 answers
+    pd.DataFrame(rows).to_csv(ANS, index=False)
 """)
 code("""
 # label the RAW answers independently -> column `halluc` (1 = unsupported): LLM judge (judge.py) or the human labels of X5. NOT the TPS itself.

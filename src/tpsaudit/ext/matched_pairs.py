@@ -31,7 +31,8 @@ def generate_candidates(model, tok, pairs, prompts, embed, x, out_csv=None):
             for t in hf_sampling.sample(model, tok, msgs, n=x["n_samples"], temperature=x["sample_temperature"], top_p=x["sample_top_p"], max_new_tokens=x["max_new_tokens"], seed=x["seed"]):
                 s = tps.compute_sfinal(t, r.context, r.question, embed)
                 rows.append({"question": r.question, "context": r.context, "kind": kind, "text": t, "has_zh": int(audit.has_zh(t)), **s})
-        if out_csv and len(rows) % 40 == 0: pd.DataFrame(rows).to_csv(out_csv, index=False)
+        done.add(r.question)
+        if out_csv and len(done) % 5 == 0: pd.DataFrame(rows).to_csv(out_csv, index=False)      # checkpoint every 5 questions
     out = pd.DataFrame(rows)
     if out_csv: out.to_csv(out_csv, index=False)
     return out
