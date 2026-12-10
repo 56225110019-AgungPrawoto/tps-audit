@@ -37,6 +37,11 @@ ADAPTER_ORIG = "Dataset/qwen2-7b-dpo-lora-adapter"   # relative to BASE_DRIVE: t
 INITIAL_RUN_N_PAIRS = 86                             # pairs of the initial run (the rest = extended run)
 BASE_MODEL   = "Qwen/Qwen2-7B-Instruct"
 
+# ---------------- checkpoints (GPU phases) ----------------
+CHECKPOINT_DIR   = "/content/ckpt"   # LOCAL Colab disk: Trainer checkpoints (~0.5 GB each) stay here and are deleted when the arm finishes; only the ~0.17 GB adapter goes to Drive.
+                                     # A runtime reset loses at most the arm being trained. Set "" to keep checkpoints on Drive (needs ~1 GB free per arm while training).
+CHECKPOINT_EVERY = 10                # optimizer steps between checkpoints
+
 # ---------------- X1: training-seed variance ----------------
 TRAIN_SEEDS        = [11, 22, 33]                    # add 44, 55 if quota allows
 BASELINE_GEN_SEEDS = [101, 102, 103, 104, 105]
@@ -77,7 +82,7 @@ QDRANT_URL, QDRANT_KEY, QDRANT_COLLECTION, PDF_DIR = "", "", "colpali_v13_hf_mul
 SETTINGS = {
   "paths": {"base_drive": BASE_DRIVE, "pairs_csv": PAIRS_CSV, "eval_out_dir": EVAL_OUT_DIR, "adapter_orig": ADAPTER_ORIG, "eval_csv": EVAL_CSV},
   "data": {"initial_run_n_pairs": INITIAL_RUN_N_PAIRS},
-  "training": {"base_model": BASE_MODEL},
+  "training": {"base_model": BASE_MODEL, "checkpoint": {"dir": CHECKPOINT_DIR, "every": CHECKPOINT_EVERY, "keep": 1}},
   "ext": {
     "x1_seeds": {"seeds": TRAIN_SEEDS, "baseline_gen_seeds": BASELINE_GEN_SEEDS, "adapter_gen_seeds": ADAPTER_GEN_SEEDS},
     "x2_matched": {"max_questions": X2_MAX_QUESTIONS},
@@ -157,6 +162,8 @@ code("!python scripts/run_extension.py x6 --responses {OUT}/x1/responses_standar
 md("## P7/P8 (priority 2): X2 matched pairs and X4 drift grid (GPU, many hours)")
 code("!python scripts/run_extension.py x2 --out {OUT}/x2")
 code("!python scripts/run_extension.py x4 --out {OUT}/x4")
+md("## Housekeeping: free Google Drive space (run any time; only touches arms that are finished)\nDeletes old `checkpoint-*` folders of finished arms (left by earlier versions). Then empty the Drive Trash (drive.google.com > Trash), deleted files still count against your quota until then.")
+code("!python scripts/run_extension.py cleanup --out {OUT} --dry-run   # first look; remove --dry-run to delete")
 md("## UAT demo (optional): launch the chatbot UI for the usability test")
 code("""
 from tpsaudit.ext.chatbot import app_gradio

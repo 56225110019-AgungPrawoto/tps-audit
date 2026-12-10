@@ -1,6 +1,6 @@
 """LoRA-DPO training = Stage 3 notebook, parametrised. Every value comes from configs/default.yaml (copied from Stage 3).
 Differences from the original, all listed in docs/DEVIATIONS.md: explicit `seed`, one output dir per arm, checkpoints every 10 steps (resumable)."""
-import gc, json
+import gc, json, os, shutil
 from pathlib import Path
 import pandas as pd
 
@@ -78,7 +78,11 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
     from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
     from peft import LoraConfig, prepare_model_for_kbit_training
     from trl import DPOConfig, DPOTrainer
+    from .ext import storage
     t = cfg["training"]; d = t["dpo"]; lc = t["lora"]; out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    ck = t.get("checkpoint", {}) or {}; ck_root = ck.get("dir", "/content/ckpt" if os.path.isdir("/content") else "")
+    work = storage.ckpt_work_dir(ck_root, out) if ck_root else out      # checkpoints on the LOCAL disk (not Google Drive); only the final adapter goes to `out`
+    work.mkdir(parents=True, exist_ok=True)
     df = prepare_training_frame(train_df)
     ds = Dataset.from_list([to_trl_conversational(r, prompts) for r in df.to_dict("records")])
     # GPU without native bf16 (Colab T4, compute capability 7.5): use fp16 instead and turn off the TRL kernel path that needs capability >= 8.0.
@@ -97,10 +101,10 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
     model = AutoModelForCausalLM.from_pretrained(t["base_model"], quantization_config=bnb, device_map="auto", token=hf_token, low_cpu_mem_usage=True, torch_dtype=dtype)   # explicit: newer transformers default to the checkpoint dtype (bf16)
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     lora = LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"], target_modules=lc["target_modules"], bias=lc["bias"], task_type="CAUSAL_LM")
-    base = dict(output_dir=str(out), beta=d["beta"], learning_rate=d["learning_rate"], per_device_train_batch_size=d["per_device_batch"],
+    base = dict(output_dir=str(work), beta=d["beta"], learning_rate=d["learning_rate"], per_device_train_batch_size=d["per_device_batch"],
                 gradient_accumulation_steps=d["grad_accum"], num_train_epochs=d["epochs"], optim=d["optimizer"], lr_scheduler_type=d["lr_scheduler"],
                 max_length=d["max_length"], bf16=bf16_ok, fp16=not bf16_ok, gradient_checkpointing=True,
-                logging_steps=5, save_strategy="steps", save_steps=10, save_total_limit=2, report_to="none", seed=seed)   # checkpoints so a dropped Colab session can resume
+                logging_steps=5, save_strategy="steps", save_steps=int(ck.get("every", 10)), save_total_limit=int(ck.get("keep", 1)), report_to="none", seed=seed)   # checkpoints so a dropped Colab session can resume
     try:
         args = DPOConfig(warmup_ratio=d["warmup_ratio"], **base)        # older transformers (used in the original run, deprecated there)
     except TypeError:
@@ -115,7 +119,7 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
             if prm.requires_grad and prm.dtype != torch.float32:
                 prm.data = prm.data.float()
     res = None; resumed_from = None
-    for c in valid_checkpoints(out) + [None]:          # newest valid checkpoint first; last resort = train from step 0
+    for c in valid_checkpoints(work) + (valid_checkpoints(out) if work != out else []) + [None]:          # newest valid checkpoint first; last resort = train from step 0
         try:
             print("[resume] from", c.name if c else "scratch (no usable checkpoint)")
             res = trainer.train(resume_from_checkpoint=str(c) if c else None); resumed_from = c.name if c else None; break
@@ -134,6 +138,8 @@ def _train_arm(cfg, prompts, train_df, out_dir, seed=42, hf_token=None):
         trainer.accelerator.free_memory()      # drops the references the accelerator keeps to model, optimizer and scheduler
     except Exception:
         pass
+    for c in list(out.glob("checkpoint-*")) + ([work] if work != out else []):      # checkpoints are only needed to resume: drop them once the adapter is saved
+        shutil.rmtree(c, ignore_errors=True)
     trainer.model = None; trainer.model_wrapped = None; trainer.optimizer = None; trainer.lr_scheduler = None
     del trainer, model, kw, args, res            # `kw` held a second reference to the model: the original leak
     return info

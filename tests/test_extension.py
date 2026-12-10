@@ -210,3 +210,20 @@ def test_require_cuda_message(monkeypatch):
         require_cuda()
     fake.cuda.is_available = lambda: True; fake.cuda.get_device_name = lambda i: "Tesla T4"
     assert require_cuda() == "Tesla T4"
+
+
+def test_prune_finished_checkpoints(tmp_path):
+    from tpsaudit.ext import storage
+    for arm, finished in (("a", True), ("b", False)):
+        d = tmp_path / "x4" / "adapters" / arm; (d / "checkpoint-10").mkdir(parents=True); (d / "checkpoint-10" / "optimizer.pt").write_text("x" * 1000)
+        (d / "adapter_model.safetensors").write_text("w")
+        if finished: (d / "train_summary.json").write_text("{}")
+    rows, total = storage.prune_finished_checkpoints(tmp_path, dry_run=True)
+    assert len(rows) == 1 and total >= 1000 and (tmp_path / "x4/adapters/a/checkpoint-10").exists()
+    storage.prune_finished_checkpoints(tmp_path)
+    assert not (tmp_path / "x4/adapters/a/checkpoint-10").exists() and (tmp_path / "x4/adapters/b/checkpoint-10").exists() and (tmp_path / "x4/adapters/a/adapter_model.safetensors").exists()
+
+def test_ckpt_work_dir_unique(tmp_path):
+    from tpsaudit.ext import storage
+    a = storage.ckpt_work_dir("/content/ckpt", tmp_path / "x1" / "adapters" / "s11"); b = storage.ckpt_work_dir("/content/ckpt", tmp_path / "x4" / "adapters" / "s11")
+    assert a != b and str(a).startswith("/content/ckpt/")

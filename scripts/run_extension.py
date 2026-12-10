@@ -6,6 +6,7 @@
   python scripts/run_extension.py x5-sheets  --pairs PAIRS.csv --responses RESP.csv --out OUT/x5
   python scripts/run_extension.py x5-analyze --pairs-filled A.csv --pairs-key K.csv --resp-filled B.csv --resp-key K2.csv --out OUT/x5
   python scripts/run_extension.py x6 --eval-csv EVAL.csv --contexts precomputed_contexts.json --responses RESP.csv --out OUT/x6
+  python scripts/run_extension.py cleanup --out OUT [--dry-run]     (delete finished arms' checkpoints, frees Drive space)
   python scripts/run_extension.py x1|x2|x3|x4|x8  --out OUT [--hf-token ...]      (GPU)
 """
 import argparse, json, os, sys
@@ -38,11 +39,16 @@ def env(cfg, a):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("--out", default="EXT_OUT"); ap.add_argument("--config"); ap.add_argument("--settings", default=os.environ.get("EXT_SETTINGS"), help="JSON file written by the notebook settings cell; overrides the yaml defaults"); ap.add_argument("--hf-token", default=os.environ.get("HF_TOKEN"))
     for k in ("pairs", "eval_csv", "contexts", "responses", "pairs_filled", "pairs_key", "resp_filled", "resp_key"): ap.add_argument("--" + k.replace("_", "-"))
-    ap.add_argument("--base-rate", type=float, default=0.15); ap.add_argument("--sigma-q", type=float, default=0.10); ap.add_argument("--n-seeds", type=int)
+    ap.add_argument("--base-rate", type=float, default=0.15); ap.add_argument("--sigma-q", type=float, default=0.10); ap.add_argument("--n-seeds", type=int); ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(); cfg = common.load_ext_cfg(a.config, overrides=json.load(open(a.settings)) if a.settings else None); os.makedirs(a.out, exist_ok=True); out = a.out
     if a.cmd == "power":
         g = variance.power_grid(cfg["ext"]["x9_power"], a.base_rate, a.sigma_q); g.to_csv(f"{out}/power_grid.csv", index=False)
         print(g.pivot(index="n_queries", columns="effect_pp", values="power").round(2)); print("minimal n for target power:", variance.minimal_n(g, cfg["ext"]["x9_power"]["target_power"]))
+    elif a.cmd == "cleanup":
+        from tpsaudit.ext import storage
+        rows, total = storage.prune_finished_checkpoints(a.out, dry_run=a.dry_run)
+        for pth, b in rows: print(("would delete " if a.dry_run else "deleted ") + pth, f"{b / 2**20:.0f} MB")
+        print(f"{'would free' if a.dry_run else 'freed'} {total / 2**30:.2f} GB in {len(rows)} checkpoint folders. On Google Drive: now empty the Drive Trash, deleted files still count against the quota until then.")
     elif a.cmd == "x1-analyze":
         d = pd.read_csv(a.responses); x = cfg["ext"]["x1_seeds"]; res = {"per_model": variance.per_seed_table(d).to_dict("records"), "seed_analysis": variance.seed_analysis(d, n_perm=x["n_perm"], n_boot=x["n_boot"])}
         try: res["variance_components"] = variance.variance_decomposition(d)
