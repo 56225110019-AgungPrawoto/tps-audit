@@ -37,6 +37,8 @@ def generate_run(model, tok, eval_df, all_contexts, prompts, embed, seed=None, a
         torch.manual_seed(seed)
     results = json.load(open(ckpt)) if ckpt and os.path.exists(ckpt) else []
     done = {r["query_id"] for r in results}
+    import time; t0 = time.time(); n0 = len(results); total = len(eval_df)
+    print(f"[gen] {arm} run{run}: {len(results)}/{total} already saved, generating the rest", flush=True)
     eos = [tok.eos_token_id]; im = tok.convert_tokens_to_ids("<|im_end|>")
     if im is not None and im != tok.unk_token_id and im not in eos:
         eos.append(im)
@@ -59,6 +61,8 @@ def generate_run(model, tok, eval_df, all_contexts, prompts, embed, seed=None, a
         del inp, out
         if ckpt and len(results) % save_every == 0:
             json.dump(results, open(ckpt, "w", encoding="utf8"), ensure_ascii=False)
+            per = (time.time() - t0) / max(1, len(results) - n0)        # progress line at every checkpoint: a silent cell looks exactly like a hang
+            print(f"[gen] {arm} run{run}: {len(results)}/{total}  {per:.1f} s/query  ETA {(total - len(results)) * per / 60:.0f} min", flush=True)
     if ckpt:
         json.dump(results, open(ckpt, "w", encoding="utf8"), ensure_ascii=False)
     return results
